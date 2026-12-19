@@ -3,6 +3,7 @@
 
 #include "Ball.h"
 #include "Components/ArrowComponent.h"
+#include "Kismet/KismetMathLibrary.h"
 // Sets default values
 ABall::ABall()
 {
@@ -41,6 +42,13 @@ void ABall::BeginPlay()
 	
 }
 
+void ABall::Destroyed()
+{
+	OnDeadEvent.Broadcast(this);
+
+	Super::Destroyed();
+}
+
 void ABall::Move(const float DeltaTime)
 {
 	FVector Offset = Direction * Speed * DeltaTime;
@@ -67,11 +75,75 @@ void ABall::SetBallState(const EState NewState)
 	State = NewState;
 }
 
+void ABall::SlowBall(const float Value)
+{
+	if (Value)
+	{
+		Speed = FMath::Max(Params.Speed, Speed - Speed * Value);
+	}
+}
+
+void ABall::IncreasePower(const float Duration, const float Value)
+{
+	if (!GetWorld()->GetTimerManager().IsTimerActive(PowerTimer))
+	{
+		Power = FMath::RoundToInt32(
+			FMath::GetMappedRangeValueClamped<float>(
+				TRange<float>(0.0f, 1.0f), 
+				TRange<float>(1.0f, 4.0f), 
+				Value));
+	}
+	GetWorld()->GetTimerManager().SetTimer(PowerTimer, this, &ABall::SetDefaultPower, Duration, false);
+}
+
+void ABall::SetDefaultPower()
+{
+	Power = Params.Power;
+}
+
+TArray<ABall*> ABall::Triple()
+{
+	const FRotator RRotation = FRotator(GetActorRotation().Pitch, GetActorRotation().Yaw + 45.0f, GetActorRotation().Roll);
+	const FRotator LRotation = FRotator(GetActorRotation().Pitch, GetActorRotation().Yaw - 45.0f, GetActorRotation().Roll);
+
+	const float Offset = GetActorScale3D().X;
+	const FVector ROffset = FVector(Offset, Offset, 0.0f);
+	const FVector LOffset = FVector(Offset, -Offset, 0.0f);
+
+	const FTransform T(GetActorTransform());
+	const FVector RightPlace = T.TransformPosition(ROffset);
+	const FVector LeftPlace = T.TransformPosition(LOffset);
+
+	ABall* Right = GetWorld()->SpawnActor<ABall>(GetClass(), RightPlace, RRotation);
+	ABall* Left = GetWorld()->SpawnActor<ABall>(GetClass(), LeftPlace, LRotation);
+	TArray<ABall*> Balls;
+	if (Right)
+	{
+		Right->SetBallState(EState::Moving);
+		//Right->SetDirection(RRotation);
+		Balls.Add(Right);
+	}
+	if (Left) 
+	{
+		Left->SetBallState(EState::Moving);
+		//Left->SetDirection(LRotation);
+		Balls.Add(Left);
+	}
+	return Balls;
+}
+
+void ABall::SetDirection(FVector NewDirection)
+{
+	Direction = NewDirection;
+}
+
 // Called every frame
 void ABall::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	Move(DeltaTime);
 
+	if (State == EState::Moving)
+	{
+		Move(DeltaTime);
+	}
 }
-
